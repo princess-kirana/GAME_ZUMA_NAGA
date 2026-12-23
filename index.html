@@ -40,13 +40,14 @@ const W=400,H=640,R=13,D=26,TAU=Math.PI*2;
 let CX=200,CY=325;
 const COL=['#e8303a','#1e7fe8','#28b446','#f6c615','#9b3fd6','#ff7a1a'],SYM=['♥','◆','♣','★','☾','▲'];
 const POW={bom:'💣 Bom',petir:'⚡ Petir',pelangi:'🌈 Pelangi',lambat:'🐢 Slow',api:'🔥 Api'};
-const KEY='kiranaZuma01';
-let S={polaLevel:true,cheat:false,nama:'',uid:'',dif:1,dragon:0,owned:[],notes:[],log:[],pola:[],theme:0,song:1,voice:true,unlocked:1,last:1,coins:100,stars:{},best:{},mute:false,inv:{bom:2,petir:2,pelangi:2,lambat:2,api:2},gift:'',resume:null};
+let AKUN=1;try{AKUN=+localStorage.getItem('kiranaAkun')||1}catch(e){}
+const keyOf=i=>'kiranaZuma01'+(i>1?'_'+i:''),KEY=keyOf(AKUN);
+let S={rt:0,synced:false,polaLevel:true,cheat:false,nama:'',uid:'',dif:1,dragon:0,owned:[],notes:[],log:[],pola:[],theme:0,song:1,voice:true,unlocked:1,last:1,coins:100,stars:{},best:{},mute:false,inv:{bom:2,petir:2,pelangi:2,lambat:2,api:2},gift:'',resume:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 /* Sinkron GitHub Gist */
-const GK='kiranaZumaGH',FILE='kirana-zuma-save.json';
+const GK='kiranaZumaGH',FILE=`kirana-zuma-save${AKUN>1?'-'+AKUN:''}.json`;
 let GH={},busy=false,syncMsg='';
 try{GH=JSON.parse(localStorage.getItem(GK))||{}}catch(e){}
 const keepGH=()=>{try{localStorage.setItem(GK,JSON.stringify(GH))}catch(e){}};
@@ -55,6 +56,8 @@ async function api(url,method='GET',body){
  if(!r.ok)throw Error(r.status);return r.json();
 }
 function merge(C,take){
+ if((C.rt||0)<(S.rt||0))return;
+ if((C.rt||0)>(S.rt||0)){Object.assign(S,C);return}
  S.cheat=S.cheat||!!C.cheat;
  S.unlocked=Math.max(S.unlocked,C.unlocked||1);S.last=Math.max(S.last,C.last||1);
  for(const k of['stars','best'])for(const n in C[k])S[k][n]=Math.max(S[k][n]||0,C[k][n]);
@@ -65,8 +68,9 @@ async function sync(){
  if(!GH.token||busy)return;busy=true;
  try{
   let id=GH.id;
-  if(!id)for(let p=1;p<=5&&!id;p++){const l=await api('/gists?per_page=100&page='+p);id=(l.find(g=>g.files[FILE])||{}).id;if(l.length<100)break}
-  if(id){const g=await api('/gists/'+id),C=JSON.parse(g.files[FILE].content);merge(C,!GH.id||(C.t||0)>(S.t||0))}
+  if(!id)for(let p=1;p<=5&&!id;p++){const l=await api('/gists?per_page=100&page='+p);id=(l.find(g=>Object.keys(g.files).some(f=>f.startsWith('kirana-zuma-save')))||{}).id;if(l.length<100)break}
+  if(id){const g=await api('/gists/'+id),f=g.files[FILE];if(f){const C=JSON.parse(f.content);merge(C,!S.synced||(C.t||0)>(S.t||0))}}
+  S.synced=true;
   save();
   const body={description:'Data Kirana Zuma',public:false,files:{[FILE]:{content:JSON.stringify({...S,resume:null})}}};
   GH.id=(await api(id?'/gists/'+id:'/gists',id?'PATCH':'POST',body)).id;keepGH();syncMsg='✅ Tersinkron';
@@ -403,6 +407,7 @@ function screen(html,buttons,plain){
 const back=['Kembali',menu];
 function menu(){snapshot();state='menu';
  screen((COVER.startsWith('data')?`<img src="${COVER}" alt="Kirana Zuma">`:'<h1>Kirana Zuma</h1>'),[
+ ['👤 '+S.nama+' (ganti akun)',accounts],
  ['⚙️ Kesulitan: '+DIF[S.dif][0],()=>{S.dif=(S.dif+1)%3;S.resume=null;save();menu()}],
  ['MULAI BERMAIN',()=>{const r=S.resume;r&&r.v==2?start(r.n,r):start(S.last)}],['📖 MODE CERITA',chapters],['PILIH LEVEL',()=>levels()],['HADIAH',rewards],
  ['CARA BERMAIN',()=>screen('<h1>Cara bermain</h1><p>Geser jari untuk membidik, lalu lepas untuk menembak. Satukan 3 bola sewarna atau lebih. Celah yang menutup dengan warna sama menghasilkan combo. Habiskan semua bola sebelum masuk lubang!</p><p>Di akhir bab ada Penyihir Bola: hancurkan bola sampai nyawanya habis.</p><p>Ketuk 🔄 atau naga untuk menukar bola. Pilih senjata, lalu tembak. Slow langsung aktif.</p><p>⭐ selesai, ⭐⭐ capai target, ⭐⭐⭐ 1,5× target.</p>',[back])],
@@ -487,12 +492,33 @@ async function ranking(msg=''){
   rows.forEach((x,i)=>el('p',box).textContent=`${['🥇','🥈','🥉'][i]||i+1+'.'} ${x.nama}: ${x.skor} (Lv ${x.level})`);
  }catch(e){$('list').textContent='Tidak bisa memuat ranking (perlu internet).'}
 }
+const readAkun=i=>{if(i==AKUN)return S;try{return JSON.parse(localStorage.getItem(keyOf(i)))||{}}catch(e){return{}}};
+function enter(i){
+ try{sessionStorage.setItem('kzPilih','1')}catch(e){}
+ if(i==AKUN)return menu();
+ try{localStorage.setItem('kiranaAkun',i);location.reload()}catch(e){}
+}
+function accounts(){
+ state='menu';
+ screen('<h1>Siapa yang main?</h1>',[1,2,3].map(i=>{const a=readAkun(i);
+  return[a.nama?`👤 ${a.nama} (level ${a.unlocked||1})${a.cheat?' 🔑':''}`:`➕ Buat akun ${i}`,()=>a.nama?enter(i):naming(i)]}));
+}
+function naming(i){
+ screen('<h1>Buat nama pemain</h1><input id="nama" maxlength="16" placeholder="Nama panggilan">',[['Mulai',()=>{
+  const v=$('nama').value.trim();if(!v)return say('Isi nama dulu, ya.',true);
+  const a=readAkun(i);a.nama=v;try{localStorage.setItem(keyOf(i),JSON.stringify(a))}catch(e){}enter(i)}],['Kembali',accounts]]);
+}
+function resetLevel(){
+ screen(`<h1>Reset level?</h1><p>Akun ${S.nama} kembali ke level 1. Skor, bintang, koin, senjata, dan naga yang dibeli diulang, dan mode cheat hilang. Akun lain tidak berubah.</p>`,[['Ya, reset',()=>{
+  Object.assign(S,{unlocked:1,last:1,coins:100,stars:{},best:{},inv:{bom:2,petir:2,pelangi:2,lambat:2,api:2},owned:[],dragon:0,log:[],cheat:false,resume:null,rt:Date.now(),t:Date.now()});
+  G=null;save();sync();tools();hud();say('Level sudah direset. Semangat!',true);menu()}],['Batal',settings]]);
+}
 function settings(){
  screen('<h1>Pengaturan</h1>',[['🎨 Tema: '+(S.theme?THEMES[S.theme-1][0]:'Otomatis'),()=>{S.theme=(S.theme+1)%6;save();if(G)makeBG(G.L.n);settings()}],
   ['🎙️ Rekam suara Kirana',()=>recorder()],
   ['🎵 Lagu: '+SONGS[S.song][0],()=>{S.song=(S.song+1)%4;save();touched=true;music();settings()}],
   ['👧 Suara Kirana: '+(S.voice?'hidup':'mati'),()=>{S.voice=!S.voice;save();say('Halo, aku Kirana!',true);settings()}],[S.plain?'Bola: polos':'Bola: bersimbol',()=>{S.plain=!S.plain;save();settings()}],['☁️ Sinkron GitHub',github],[S.mute?'🔇 Suara mati':'🔊 Suara hidup',()=>{mute();settings()}],
-  ['Hapus semua progres',()=>screen('<p>Hapus semua level, koin, dan rekor?</p>',[['Ya, hapus',()=>{try{localStorage.removeItem(KEY)}catch(e){}G=null;location.reload()}],back])],back]);
+  ['🔄 Reset level (hapus mode cheat)',resetLevel],back]);
 }
 function mute(){S.mute=!S.mute;$('mute').textContent=S.mute?'🔇':'🔊';save()}
 function pause(){if(state!='play')return;state='pause';snapshot();screen('<h1>Jeda</h1>',[['Lanjutkan',()=>{state='play';$('ui').style.display='none'}],['Ulangi level',()=>start(G.L.n,null,G.custom)],['Menu utama',menu]])}
@@ -515,5 +541,6 @@ function loop(t){const dt=Math.min(.033,(t-prev)/1000||0);prev=t;
  requestAnimationFrame(loop)}
 if(COVER.startsWith('data'))$('face').style.backgroundImage=`url(${COVER})`;
 if(typeof navigator!='undefined'&&navigator.serviceWorker&&String(location.protocol).startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-music();tools();menu();resize();requestAnimationFrame(loop);
+let chosen;try{chosen=sessionStorage.getItem('kzPilih')}catch(e){}
+music();tools();chosen&&S.nama?menu():accounts();resize();requestAnimationFrame(loop);
 </script></body></html>
